@@ -1,0 +1,201 @@
+# Build on GitHub, ship a self-contained release to the Namecheap cPanel host
+# over SSH, switch to it, restart Passenger and check the live site.
+# Setup, secrets and rollback: DEPLOYMENT.md.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer push waits instead of interrupting a release switch.
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+env:
+  PRODUCTION_URL: https://levigatimu.com
+  # Relative to the cPanel user's home directory. Must match the cPanel app root.
+  APP_ROOT_REL: apps/portfolio
+
+jobs:
+  build:
+    name: Lint, typecheck and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      tarball: ${{ steps.package.outputs.tarball }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run lint
+
+      - run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          # Embedded in the page as data-dpl-id; the verify step waits for it.
+          DEPLOYMENT_ID: ${{ github.sha }}
+          # Read-only job token: lets the prerender reach the GitHub API without
+          # hitting the shared-runner rate limit. Not bundled into the output.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Package release
+        id: package
+        env:
+          DEPLOYMENT_ID: ${{ github.sha }}
+        run: |
+          tarball="$(bash deploy/package.sh dist)"
+          echo "tarball=$(basename "$tarball")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: dist/*.tgz
+          if-no-files-found: error
+          retention-days: 14
+
+  deploy:
+    name: Deploy to Namecheap
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: ${{ env.PRODUCTION_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: deploy
+
+      - name: Check deploy secrets
+        id: secrets
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          missing=""
+          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning title=Not deployed::Missing secrets:$missing. The build passed but nothing was deployed. See DEPLOYMENT.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/download-artifact@v4
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          name: release
+          path: dist
+
+      - name: Configure SSH
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_PASSPHRASE: ${{ secrets.SSH_PASSPHRASE }}
+        run: |
+          install -d -m 700 ~/.ssh
+          # Secrets pasted from Windows can carry CR line endings, which ssh rejects.
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          # The key is unlocked into ssh-agent (passphrase optional) and never
+          # written to disk decrypted; later steps reach the agent via GITHUB_ENV.
+          eval "$(ssh-agent -s)" > /dev/null
+          echo "SSH_AUTH_SOCK=$SSH_AUTH_SOCK" >> "$GITHUB_ENV"
+          echo "SSH_AGENT_PID=$SSH_AGENT_PID" >> "$GITHUB_ENV"
+          if [ -n "$SSH_PASSPHRASE" ]; then
+            # ssh-add asks again after a wrong passphrase, so answer once, then cancel.
+            askpass="$(mktemp -d)/askpass"
+            cat > "$askpass" <<'ASKPASS'
+          #!/bin/sh
+          [ -e "$0.used" ] && exit 1
+          : > "$0.used"
+          printf '%s\n' "$SSH_PASSPHRASE"
+          ASKPASS
+            chmod 700 "$askpass"
+            unlocked=true
+            SSH_ASKPASS="$askpass" SSH_ASKPASS_REQUIRE=force DISPLAY=none \
+              timeout 30 ssh-add ~/.ssh/deploy_key < /dev/null || unlocked=false
+            rm -rf "$(dirname "$askpass")"
+            $unlocked || { echo "::error::Could not unlock SSH_PRIVATE_KEY; check SSH_PASSPHRASE."; exit 1; }
+          else
+            SSH_ASKPASS_REQUIRE=never timeout 30 ssh-add ~/.ssh/deploy_key < /dev/null || { echo "::error::SSH_PRIVATE_KEY is invalid, or it is encrypted and SSH_PASSPHRASE is not set."; exit 1; }
+          fi
+          # Keep only the public half on disk so ssh offers exactly this agent key.
+          ssh-add -L | head -n 1 > ~/.ssh/deploy_key.pub
+          rm -f ~/.ssh/deploy_key
+
+          # Pinned host key: the connection fails rather than trusting a new key.
+          printf '%s\n' "$SSH_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host production
+            HostName $SSH_HOST
+            Port ${SSH_PORT:-21098}
+            User $SSH_USER
+            IdentityFile ~/.ssh/deploy_key.pub
+            IdentitiesOnly yes
+            BatchMode yes
+            StrictHostKeyChecking yes
+            ConnectTimeout 30
+            ServerAliveInterval 15
+          EOF
+          chmod 600 ~/.ssh/config
+
+      - name: Upload release
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          TARBALL: ${{ needs.build.outputs.tarball }}
+        run: |
+          # Fails before uploading if the app root or its marker file is missing.
+          ssh production "test -f '$APP_ROOT_REL/.portfolio-app-root' && mkdir -p '$APP_ROOT_REL/.incoming'" \
+            || { echo "::error::~/$APP_ROOT_REL/.portfolio-app-root not found on the server. See DEPLOYMENT.md, initial setup."; exit 1; }
+          scp -q "dist/$TARBALL" deploy/release.sh "production:$APP_ROOT_REL/.incoming/"
+
+      - name: Activate release
+        id: activate
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          TARBALL: ${{ needs.build.outputs.tarball }}
+        run: |
+          ssh production "APP_ROOT_REL='$APP_ROOT_REL' bash '$APP_ROOT_REL/.incoming/release.sh' activate '$APP_ROOT_REL/.incoming/$TARBALL'"
+
+      - name: Verify live site
+        if: steps.secrets.outputs.ready == 'true'
+        run: bash deploy/verify.sh "$PRODUCTION_URL" "${{ github.sha }}"
+
+      - name: Roll back after a failed check
+        if: failure() && steps.activate.outcome == 'success'
+        run: |
+          echo "::error::The new release failed verification; switching back to the previous release."
+          ssh production "APP_ROOT_REL='$APP_ROOT_REL' bash '$APP_ROOT_REL/bin/release.sh' rollback"
+          VERIFY_TIMEOUT=120 bash deploy/verify.sh "$PRODUCTION_URL" || true
+
+      - name: Remove SSH key
+        if: always()
+        run: |
+          [ -z "${SSH_AGENT_PID:-}" ] || ssh-agent -k > /dev/null || true
+          rm -rf ~/.ssh

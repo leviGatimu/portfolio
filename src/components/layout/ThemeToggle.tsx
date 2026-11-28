@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import { useTheme } from "next-themes";
 import { Moon, Sun } from "lucide-react";
 import { animateThemeChange } from "@/lib/themeTransition";
 
+const noSubscription = () => () => {};
+
 export default function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
+  // False on the server and during hydration, true after: the theme is only known client-side.
+  const mounted = useSyncExternalStore(noSubscription, () => true, () => false);
   const btnRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => setMounted(true), []);
 
   const isDark = resolvedTheme === "dark";
   const next = isDark ? "light" : "dark";
