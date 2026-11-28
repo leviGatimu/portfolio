@@ -1,5 +1,6 @@
 "use client";
 
+import { OPEN_CONSENT_EVENT } from "@/components/analytics/Analytics";
 import { useSyncExternalStore, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { useLenis } from "lenis/react";
 import { useTheme } from "next-themes";
@@ -106,7 +107,16 @@ export default function Footer() {
       </div>
 
       <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-border pt-8 text-center md:flex-row">
-        <p className="text-sm text-muted">© 2026 {site.name}. All rights reserved.</p>
+        <p className="text-sm text-muted">
+          © 2026 {site.name}. All rights reserved.{" "}
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new Event(OPEN_CONSENT_EVENT))}
+            className="underline-offset-4 transition-colors hover:text-fg hover:underline"
+          >
+            Privacy settings
+          </button>
+        </p>
         <button
           type="button"
           onClick={() => lenis?.scrollTo(0, { duration: 1.6 })}

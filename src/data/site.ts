@@ -2,6 +2,8 @@ import type { Social } from "./types";
 
 export const site = {
   name: "Levi Gatimu",
+  /** Canonical production origin, used for metadata, the sitemap and structured data. */
+  url: "https://levigatimu.com",
   firstName: "LEVI",
   lastName: "GATIMU",
   role: "Software Developer",

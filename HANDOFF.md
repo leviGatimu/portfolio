@@ -1,30 +1,23 @@
 # HANDOFF
 
 ## Current Task
-Move production from Netlify/Vercel to Namecheap Stellar Plus (cPanel Setup Node.js App, LiteSpeed/Passenger) with push-to-main deploys from GitHub Actions.
+SEO, Google Tag Manager/GA4 with consent, and personal-brand search setup for levigatimu.com. Full details and Levi's to-dos are in SEO.md.
 
 ## Status
-Prepared and tested locally; NOT yet deployed. Nothing is committed: Levi commits and pushes. The live server, SSH and secrets are untested because no credentials were used.
+Code done and pushed to main (deploys via Actions). Levi still has dashboard work: GA4 property, GTM tags/triggers (SEO.md), and Search Console DNS verification.
 
 ## Progress
-- [x] `output: "standalone"`, deploymentId (= commit SHA), security headers, image TTL 30d, one sharp thread (`next.config.ts`)
-- [x] Removed Vercel Analytics and the Netlify plugin/config
-- [x] `deploy/`: Passenger entry `server.js`, `package.sh`, `release.sh` (activate/rollback/restart/status), `verify.sh`
-- [x] `.github/workflows/deploy.yml`, `DEPLOYMENT.md`, `.env.example`, `.nvmrc` (22)
-- [x] Linux e2e in Docker (node:22): npm ci, lint, typecheck, build, package, activate, verify, 2nd deploy, rollback, guard rails. All pass. actionlint and shellcheck show info-level notes only.
-- [ ] Levi: one-time setup in DEPLOYMENT.md (cPanel app, marker file, SSH key, known_hosts, secrets incl. optional SSH_PASSPHRASE), then the first run
-- [ ] Verify on Namecheap: SSH on port 21098, sharp preflight (glibc), Passenger/LiteSpeed taking over listen(), tmp/restart.txt restarts, LVE memory
-- [ ] Disconnect the Netlify site so it stops building on push
+- [x] Metadata (title, description, canonical, OG, X card, robots), JSON-LD (Person #person, WebSite, ProfilePage + 12 projects), sitemap with images, robots, OG image 1200x630, www to apex 308
+- [x] GTM GTM-NDNM7QZ4 via @next/third-parties, production host only, Consent Mode v2 (default denied, banner, footer "Privacy settings"), typed events in src/lib/analytics.ts
+- [x] H1 now has real text (sr-only) instead of only decorative letters
+- [ ] Levi: GTM/GA4 config, Search Console, profile consistency (SEO.md)
+- [ ] Project detail pages: proposal only (SEO.md); needs Levi's write-ups. Scour and ASCEND aren't in the portfolio data.
+- [ ] OG image uses the default font (Anton isn't available as a TTF)
 
 ## Working Notes
-- Server layout: `~/apps/portfolio/{server.js, current -> releases/<id>, releases/, bin/release.sh, tmp/restart.txt, .portfolio-app-root}`. No node_modules in the app root, because CloudLinux reserves that name for its venv symlink. Releases are self-contained.
-- release.sh refuses public_html, `..`, any dir with .htaccess, and any dir without the marker. Keeps 5 releases. A preflight loads sharp with the server's Node before switching.
-- The workflow skips deploy (warning, still green) when secrets are missing. If verify fails after activation, it rolls back automatically.
-- Builds made on Windows/macOS have the wrong sharp binary. Manual fallback = CI artifact or the Docker command in DEPLOYMENT.md.
-- ThemeToggle: replaced the `useEffect(setMounted)` pattern with `useSyncExternalStore` (same SSR/hydration behaviour). This was the only lint error and would have failed CI.
-- Analytics: none now. Free options pending Levi's choice: Cloudflare Web Analytics or GoatCounter.
-- `npm start` (next start) is not the production path any more. Production = `deploy/package.sh` bundle. Dev deps have 7 moderate audit findings (minimatch via typescript-eslint); prod deps are clean.
-- Uncommitted work from before this task (scroll-lag fixes, Malvyn draft testimonial) will ship with whatever Levi commits next.
+- Deployment (still current): ~/apps/portfolio with current -> releases/<id>; release.sh activate/rollback/status; push to main deploys; verify.sh checks the live site. Details in DEPLOYMENT.md.
+- Analytics events never carry email/phone. To add an event, add it to AnalyticsEvents, then a GTM trigger and tag.
+- Uncommitted before these tasks and still uncommitted: scroll-lag fixes (techstack, picture-rail-gallery, circular-testimonials) and the Malvyn draft testimonial. The rail's screenshot alt="" lives in picture-rail-gallery.tsx; left alone because of those uncommitted edits.
 
 ## Open Decisions For Levi
 - Intro says "software and robotics", though the robotics section was rejected.
@@ -46,6 +39,7 @@ Prepared and tested locally; NOT yet deployed. Nothing is committed: Levi commit
 - Dev traps: the dev server sometimes doesn't generate new Tailwind classes after a component edit (a real content change to `globals.css` or a restart fixes it). A hash-only navigation isn't a reload, so hot-reload glitches can survive it.
 
 ## Recently Completed
+- Namecheap deployment live (commit 76ba9f1, run 46164827489); a rollback hasn't been exercised on the server yet.
 - Prepared the Namecheap deployment (see Current Task); awaiting first deploy.
 - Scroll lag fixes (not yet committed, not yet confirmed by Levi): (1) `ui/techstack.tsx` deal animation now uses a whole `transform` string + opacity, no blur, so it runs on the compositor (Tech Stack dropped 35 -> 0 bad frames in a test with the old animation switched off). (2) `ui/picture-rail-gallery.tsx` supersamples only the lit frame and the one settling back (`sharp()`, `data-ss`), not all 12 (rail went ~32 -> 60 fps in a test). (3) `ui/circular-testimonials.tsx` height-placeholder quotes are plain spans and live words drop their filter after the reveal (332 lingering filters before). A clean before/after on the real build was not possible: the machine was at 100% CPU (an orphan cmd.exe using 2-4 cores, many dev servers) and 0.7 GB free RAM. Test scripts lived in the session scratchpad (gone).
 - Added Malvyn (fellow developer, surname unknown) as a seventh testimonial with a drafted quote, `approved: false`, so it shows in dev only. Flip to true once Malvyn OKs the wording. Photo cropped from `malvyn.webp` to `public/people/malvyn-portrait.jpg`.

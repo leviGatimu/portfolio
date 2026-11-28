@@ -30,6 +30,18 @@ const nextConfig: NextConfig = {
     imgOptConcurrency: 1,
   },
 
+  async redirects() {
+    // One canonical host for search engines; www is served by the same app.
+    return [
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "www.levigatimu.com" }],
+        destination: "https://levigatimu.com/:path*",
+        permanent: true,
+      },
+    ];
+  },
+
   async headers() {
     return [
       {

@@ -90,7 +90,9 @@ export default function Hero() {
       >
         <div className="relative aspect-square w-[clamp(320px,min(90vw,82svh),980px)]">
           <motion.div className="absolute inset-0" style={{ x: nameX, y: nameY }}>
-            <h1 aria-label={`${site.name} — ${site.role}`}>
+            <h1>
+              {/* The letters below are decorative; this is the heading crawlers and screen readers get. */}
+              <span className="sr-only">{`${site.name}, ${site.role}`}</span>
               <span
                 aria-hidden="true"
                 className="absolute left-[38%] top-[4%] z-0 -translate-x-1/2 whitespace-nowrap"
