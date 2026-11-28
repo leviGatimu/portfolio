@@ -67,4 +67,13 @@ export const testimonials: Testimonial[] = [
     image: "/people/deborah.jpg",
     approved: true,
   },
+  {
+    id: "malvyn",
+    name: "Malvyn",
+    designation: "Fellow developer",
+    quote:
+      "Building alongside Levi pushes you to level up. He moves fast without cutting corners, writes code other people can actually pick up, and he's always the first to help when someone on the team is stuck. Whatever he ships, you can tell he cared about it.",
+    image: "/people/malvyn-portrait.jpg",
+    approved: true,
+  },
 ];
